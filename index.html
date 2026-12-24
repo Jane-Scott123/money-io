@@ -73,7 +73,7 @@
 <div class="screen" id="start-screen">
   <h1>💰 Money.io</h1>
   <p>Start as a penny. Eat loose change. Your collected coins orbit you as a cloud — spend them on upgrades or save up to evolve!</p>
-  <p style="font-size:12px; color:#888; margin-top:4px;">WASD / Arrow Keys to move &nbsp;|&nbsp; U = Upgrades &nbsp;|&nbsp; Hold Space = Speed Dash &nbsp;|&nbsp; E = Mint Boost &nbsp;|&nbsp; Q = Counterfeit Bait</p>
+  <p style="font-size:12px; color:#888; margin-top:4px;">WASD / Arrow Keys to move &nbsp;|&nbsp; U = Upgrades &nbsp;|&nbsp; Hold Space = Speed Dash &nbsp;|&nbsp; Q = Counterfeit Bait</p>
   <button class="btn" onclick="startGame()">▶ Play</button>
 </div>
 
@@ -106,7 +106,7 @@
 <!-- IN-GAME UPGRADE SCREEN (overlay, game pauses) -->
 <div class="screen" id="upgrade-screen" style="display:none; background:rgba(0,0,0,0.92);">
   <h2>⚡ Upgrades</h2>
-  <div id="gold-display">🪙 Cloud Value: <span id="gold-amount">$0.00</span> &nbsp;|&nbsp; Spend your floating coins on upgrades</div>
+  <div id="gold-display">Cloud Value: <span id="gold-amount">$0.00</span> &nbsp;|&nbsp; Spend it on upgrades</div>
   <div class="upgrade-grid" id="upgrade-grid"></div>
   <button class="btn" id="upgrade-back-btn" onclick="hideUpgrades()">← Back to Game</button>
 </div>
@@ -126,7 +126,7 @@
 </div>
 <canvas id="hud-minimap" width="100" height="80"></canvas>
 <div id="hud-value" style="display:none">$<span id="hud-value-num">0.00</span></div>
-<div id="controls-hint" style="display:none">WASD/Arrows: Move &nbsp; U: Upgrades &nbsp; Hold Space: Dash &nbsp; E: Boost &nbsp; Q: Bait &nbsp; R: Minion</div>
+<div id="controls-hint" style="display:none">WASD/Arrows: Move &nbsp; U: Upgrades &nbsp; Hold Space: Dash &nbsp; Q: Bait</div>
 <!-- In-game upgrade button -->
 <button id="upgrade-btn" style="display:none;position:fixed;bottom:16px;left:16px;z-index:10;pointer-events:all;" class="btn btn-secondary" onclick="showUpgrades(false)" title="Upgrades (U)">⚡ Upgrade</button>
 <div id="hud-cloud" style="display:none;position:fixed;top:60px;left:16px;background:rgba(0,0,0,0.6);border-radius:12px;padding:6px 12px;color:#fff;font-size:12px;pointer-events:none;">☁️ Cloud: <span id="hud-cloud-val">$0.00</span></div>
@@ -211,9 +211,8 @@ const UPGRADE_DEFS = [
   { id: 'magnet',   name: 'Magnetism',         desc: 'Passive: pull loose money ≤ your size toward you', max: 8, costs: [15,45,115,280,620,1300,2600,5000] },
   { id: 'armor',    name: 'Armor',             desc: 'Passive: survive a hit from a bigger player (shows hits left)', max: 5, costs: [200,600,1500,4000,10000] },
   { id: 'bait',     name: 'Counterfeit Bait',  desc: 'Press Q in-game to drop a decoy — eaters get downgraded', max: 5, costs: [40,110,300,800,2000] },
-  { id: 'ghost',    name: 'Ghost Summon',      desc: 'Unlock, then use the Summon button here to send the ghost at the richest bot', max: 3, costs: [500,2000,8000] },
-  { id: 'moneybomb',name: 'Money Bomb',        desc: 'Instant: click to explode cash across the map (very expensive)', max: 1, costs: [50000] },
-  { id: 'minions',  name: 'Money Minions',    desc: 'Press R in-game to launch a minion that collects gems near your size', max: 5, costs: [60,200,650,2000,6000] },
+  { id: 'moneybomb',name: 'Money Bomb',        desc: 'One-time: buying this instantly scatters cash across the map (no key needed)', max: 1, costs: [50000] },
+  { id: 'minions',  name: 'Money Minions',    desc: 'Buy to deploy a helper that auto-collects gems near your size (one per level)', max: 5, costs: [60,200,650,2000,6000] },
 ];
 
 // ===================== STATE =====================
@@ -700,33 +699,16 @@ function update(dt) {
     }
   }
 
-  // Evolution check. Cheap gate first: you must have at least `needed` in the cloud.
-  // Exact-change (subset-sum) is only enforced for small coin-tier amounts — for large bill
-  // amounts we just require enough value (exact matching there is both unrealistic and can be
-  // very expensive to compute every frame).
+  // Evolution check: once you have at least `needed` in the cloud, evolve and keep the leftover.
   const total = playerTotalValue();
   const activeDenoms = AD();
   if (player.denomIdx < activeDenoms.length - 1) {
     const needed = activeDenoms[player.denomIdx].evolveAt - activeDenoms[player.denomIdx].value;
     const cloudVal = cloudValue(player.cloud);
-    if (needed <= 0) {
+    if (needed <= 0 || cloudVal >= needed) {
+      if (needed > 0) spendCloudCoins(needed); // deducts exactly `needed`, refunds change
       player.denomIdx++;
       triggerEvolution(player.denomIdx);
-    } else if (cloudVal >= needed) {
-      // Gem world: just need ten of what you are (enough value) — no exact-change rule.
-      // Money world: exact change enforced for coin tiers only.
-      const EXACT_MAX = 100;
-      if (!inGemWorld && needed <= EXACT_MAX) {
-        if (canMakeExact(player.cloud, needed)) {
-          spendExact(player.cloud, needed);
-          player.denomIdx++;
-          triggerEvolution(player.denomIdx);
-        }
-      } else {
-        spendCloudCoins(needed);
-        player.denomIdx++;
-        triggerEvolution(player.denomIdx);
-      }
     }
   }
 
@@ -2373,41 +2355,19 @@ function showUpgrades(fromStart) {
       `<div class="level-pip ${i < lv ? 'filled' : ''}"></div>`
     ).join('');
 
-    if (def.id === 'ghost') {
-      const summoning = ghostSummonTarget && bots.includes(ghostSummonTarget);
-      const summonCostCents = def.costs[0]; // cost per summon
-      const canSummon = lv > 0 && cv >= summonCostCents && !summoning;
-      const summonLabel = summonCostCents >= 100 ? '$'+(summonCostCents/100).toFixed(2) : summonCostCents+'¢';
-      card.innerHTML = `
-        <h4>👻 Ghost Summon</h4>
-        <p>${def.desc}</p>
-        <div class="level-bar">${pips}</div>
-        ${lv === 0
-          ? `<div class="cost">Unlock cost: ${costLabel}</div>
-             <button class="btn" style="font-size:12px;padding:8px 16px;${!canAfford?'opacity:0.4;':''}"
-               onclick="buyUpgrade('ghost')" ${!canAfford?'disabled':''}>Unlock Ghost Summon</button>`
-          : summoning
-            ? `<div class="maxed" style="color:#aa44ff;">👻 GHOST SUMMONED!</div>`
-            : `<div class="cost">Summon cost: ${summonLabel} from cloud</div>
-               <button class="btn" style="font-size:12px;padding:8px 16px;background:linear-gradient(135deg,#8800ff,#5500cc);color:#fff;${!canSummon?'opacity:0.4;':''}"
-                 onclick="summonGhost()" ${!canSummon?'disabled':''}>👻 Summon Ghost</button>`
-        }
-      `;
-    } else {
-      card.innerHTML = `
-        <h4>${def.name}</h4>
-        <p>${def.desc}</p>
-        <div class="level-bar">${pips}</div>
-        ${maxed
-          ? `<div class="maxed">✅ MAX</div>`
-          : `<div class="cost">Cost: ${costLabel} from your cloud</div>
-             <button class="btn" style="font-size:12px;padding:8px 16px;${!canAfford ? 'opacity:0.4;' : ''}"
-               onclick="buyUpgrade('${def.id}')" ${!canAfford ? 'disabled' : ''}>
-               Upgrade (Lv ${lv} → ${lv+1})
-             </button>`
-        }
-      `;
-    }
+    card.innerHTML = `
+      <h4>${def.name}</h4>
+      <p>${def.desc}</p>
+      <div class="level-bar">${pips}</div>
+      ${maxed
+        ? `<div class="maxed">✅ MAX</div>`
+        : `<div class="cost">Cost: ${costLabel} from your cloud</div>
+           <button class="btn" style="font-size:12px;padding:8px 16px;${!canAfford ? 'opacity:0.4;' : ''}"
+             onclick="buyUpgrade('${def.id}')" ${!canAfford ? 'disabled' : ''}>
+             ${def.id === 'moneybomb' ? 'Buy & Detonate' : `Upgrade (Lv ${lv} → ${lv+1})`}
+           </button>`
+      }
+    `;
     grid.appendChild(card);
   });
 
@@ -2479,40 +2439,30 @@ function buyUpgrade(id) {
   matchUpgrades[id] = lv + 1;
   if (id === 'armor') player.armorHits = matchUpgrades.armor;
 
-  // Instant-effect upgrades
+  // Instant / on-buy effects
   if (id === 'moneybomb') {
-    // Expensive explosion of cash — scatter high-value bills all over the world
-    const bombCount = 80;
-    for (let i = 0; i < bombCount; i++) {
-      const di = 4 + Math.floor(Math.random() * 6); // $1–$100 bills
+    // Scatter a wave of cash/gems all over the world
+    const denoms = AD();
+    const lo = Math.max(0, Math.min(denoms.length - 2, player.denomIdx - 2));
+    const hi = Math.min(denoms.length - 2, player.denomIdx + 2);
+    for (let i = 0; i < 80; i++) {
+      const di = lo + Math.floor(Math.random() * (hi - lo + 1));
       const x = 100 + Math.random() * (WORLD_W - 200);
       const y = 100 + Math.random() * (WORLD_H - 200);
-      looseMoney.push({ x, y, denomIdx: di, value: DENOMINATIONS[di].value, r: 6 + di * 1.8, age: 0 });
+      looseMoney.push({ x, y, denomIdx: di, value: denoms[di].value, r: 9 + di * 1.8, age: 0, isGem: inGemWorld });
     }
     spawnParticles(player.x, player.y, '#ffd700', 40);
     playTone(80, 1.2, 'sawtooth', 0.3);
     setTimeout(() => playEvo(player.denomIdx), 100);
+  } else if (id === 'minions') {
+    // Minions appear as soon as you buy them (no key press needed)
+    launchMinion();
   }
 
   playTone(660, 0.2, 'triangle', 0.2);
   showUpgrades(false);
 }
 
-
-function summonGhost() {
-  if (!player) return;
-  const def = UPGRADE_DEFS.find(d => d.id === 'ghost');
-  const summonCost = def.costs[0];
-  if (!spendCloudCoins(summonCost)) return;
-  const target = bots.reduce((best, b) => (!best || b.value > best.value) ? b : best, null);
-  if (target) {
-    ghostSummonTarget = target;
-    if (ghost) { ghost.targetX = target.x; ghost.targetY = target.y; ghost.wanderTimer = 0; }
-    spawnParticles(player.x, player.y, '#9900ff', 16);
-    playTone(110, 0.6, 'sawtooth', 0.22);
-  }
-  showUpgrades(false);
-}
 
 function hideUpgrades() {
   document.getElementById('upgrade-screen').style.display = 'none';
@@ -2547,11 +2497,6 @@ document.addEventListener('keydown', e => {
       baitCooldown = 15 - baitLv * 2;
       playTone(440, 0.1, 'sawtooth', 0.12);
     }
-  }
-
-  // Money Minion launch
-  if (e.code === 'KeyR' && gameRunning) {
-    launchMinion();
   }
 });
 document.addEventListener('keyup', e => { keys[e.code] = false; });
