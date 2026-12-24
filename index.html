@@ -206,14 +206,14 @@ const BASE_SPEEDS = [210, 200, 195, 185, 175, 160, 148, 138, 125, 112, 100, 90, 
 // ===================== UPGRADE DEFINITIONS =====================
 // costs are in cents (matching the game's value unit)
 const UPGRADE_DEFS = [
-  { id: 'speed',    name: 'Move Speed',        desc: 'Passive: +15% speed per level',              max: 10, costs: [8,20,40,70,110,160,220,300,400,550] },
-  { id: 'radius',   name: 'Eat Radius',        desc: 'Passive: +40% eat range per level (green ring)', max: 5, costs: [25,80,200,500,1200] },
-  { id: 'magnet',   name: 'Magnetism',         desc: 'Passive: pull loose money ≤ your size toward you', max: 8, costs: [15,40,80,140,220,340,500,720] },
+  { id: 'speed',    name: 'Move Speed',        desc: 'Passive: +15% speed per level',              max: 10, costs: [8,20,45,95,190,360,650,1150,2000,3400] },
+  { id: 'radius',   name: 'Eat Radius',        desc: 'Passive: +40% eat range per level (green ring)', max: 5, costs: [25,85,250,700,1900] },
+  { id: 'magnet',   name: 'Magnetism',         desc: 'Passive: pull loose money ≤ your size toward you', max: 8, costs: [15,45,115,280,620,1300,2600,5000] },
   { id: 'armor',    name: 'Armor',             desc: 'Passive: survive a hit from a bigger player (shows hits left)', max: 5, costs: [200,600,1500,4000,10000] },
-  { id: 'bait',     name: 'Counterfeit Bait',  desc: 'Press Q in-game to drop a decoy — eaters get downgraded', max: 5, costs: [40,100,220,500,1100] },
+  { id: 'bait',     name: 'Counterfeit Bait',  desc: 'Press Q in-game to drop a decoy — eaters get downgraded', max: 5, costs: [40,110,300,800,2000] },
   { id: 'ghost',    name: 'Ghost Summon',      desc: 'Unlock, then use the Summon button here to send the ghost at the richest bot', max: 3, costs: [500,2000,8000] },
   { id: 'moneybomb',name: 'Money Bomb',        desc: 'Instant: click to explode cash across the map (very expensive)', max: 1, costs: [50000] },
-  { id: 'minions',  name: 'Money Minions',    desc: 'Press R in-game to launch a minion that collects gems near your size', max: 5, costs: [800,2000,5000,12000,30000] },
+  { id: 'minions',  name: 'Money Minions',    desc: 'Press R in-game to launch a minion that collects gems near your size', max: 5, costs: [60,200,650,2000,6000] },
 ];
 
 // ===================== STATE =====================
@@ -2397,15 +2397,16 @@ function downgradeDenomination() {
 }
 
 function makeRandomChange(totalCents) {
+  const denoms = AD(); // use the current world's denominations (gems in the gem world)
   const coins = [];
   let remaining = totalCents;
-  while (remaining > 0 && coins.length < 20) {
+  while (remaining > 0 && coins.length < 24) {
     const fits = [];
-    for (let i = 0; i < DENOMINATIONS.length - 1 && DENOMINATIONS[i].value <= remaining; i++) fits.push(i);
+    for (let i = 0; i < denoms.length - 1 && denoms[i].value <= remaining; i++) fits.push(i);
     if (!fits.length) break;
     const pick = fits[Math.floor(Math.random() * fits.length)];
-    coins.push({ denomIdx: pick, value: DENOMINATIONS[pick].value });
-    remaining -= DENOMINATIONS[pick].value;
+    coins.push({ denomIdx: pick, value: denoms[pick].value });
+    remaining -= denoms[pick].value;
   }
   return coins;
 }
