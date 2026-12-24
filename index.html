@@ -382,20 +382,25 @@ function spendExact(cloud, targetCents) {
   return true;
 }
 
-// Remove cloud coins totalling at least `costCents`; returns true if successful (used for upgrades)
+// Spend exactly `costCents` from the cloud: remove coins covering the cost, then refund any
+// overpayment back as change so the net deduction equals the price (works in both worlds).
 function spendCloudCoins(costCents) {
   if (cloudValue(player.cloud) < costCents) return false;
-  // Sort ascending by value so we spend smallest coins first
+  // Sort ascending so we spend smallest coins first
   const sorted = [...player.cloud].sort((a, b) => a.value - b.value);
-  let remaining = costCents;
+  let removed = 0;
   const toRemove = new Set();
   for (const c of sorted) {
-    if (remaining <= 0) break;
+    if (removed >= costCents) break;
     toRemove.add(c);
-    remaining -= c.value;
+    removed += c.value;
   }
   player.cloud = player.cloud.filter(c => !toRemove.has(c));
-  // Overpay: remaining is negative, that value is just lost (small rounding loss)
+  const overpay = removed - costCents;
+  if (overpay > 0) {
+    makeRandomChange(overpay).forEach(coin =>
+      addToCloud(player.x + (Math.random()-0.5)*24, player.y + (Math.random()-0.5)*24, coin.denomIdx, coin.value));
+  }
   return true;
 }
 
@@ -754,16 +759,15 @@ function update(dt) {
       if (lm.denomIdx > bot.denomIdx) continue;
       const dx = bot.x - lm.x, dy = bot.y - lm.y;
       if (dx*dx + dy*dy < botEatR*botEatR) {
-        // 40% of eaten money goes to bot's cloud (stealable), 60% to value
-        if (Math.random() < 0.4 && bot.cloudCoins.length < 18) {
+        // Always show it in the bot's cloud (if there's room); it also counts toward evolution
+        if (bot.cloudCoins.length < 18) {
           bot.cloudCoins.push({
             value: lm.value, denomIdx: lm.denomIdx,
             angle: Math.random() * Math.PI * 2,
             orbitSpeed: (0.5 + Math.random() * 0.9) * (Math.random() < 0.5 ? 1 : -1),
           });
-        } else {
-          bot.value += lm.value;
         }
+        bot.value += lm.value;
         looseMoney.splice(i, 1);
       }
     }
@@ -1556,7 +1560,8 @@ function stayInMoneyWorld() {
 }
 
 // Rarity thresholds for the 8 gem tiers (Bronze most common → Diamond rarest)
-const GEM_RARITY = [0.34, 0.58, 0.75, 0.87, 0.94, 0.975, 0.993, 1.0];
+// Rarity thresholds for the 8 gem tiers — low tiers common, higher ones much rarer
+const GEM_RARITY = [0.42, 0.68, 0.84, 0.93, 0.972, 0.990, 0.9975, 1.0];
 function createGemMoney() {
   const x = 80 + Math.random() * (WORLD_W - 160);
   const y = 80 + Math.random() * (WORLD_H - 160);
@@ -1771,6 +1776,23 @@ function render() {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('$', 0, 0);
+    // Carried item — show the actual gem/coin being hauled back
+    if (m.carrying > 0) {
+      ctx.save();
+      ctx.translate(0, -16); // hold it above the minion
+      if (inGemWorld) {
+        const gi = Math.min(m.carryDenom || 0, GEM_DENOMINATIONS.length - 1);
+        drawGem(GEM_DENOMINATIONS[gi].name, 8);
+      } else {
+        const d = DENOMINATIONS[Math.min(m.carryDenom || 0, DENOMINATIONS.length - 1)];
+        ctx.beginPath();
+        if (d.isBill) { ctx.roundRect(-9, -5, 18, 10, 2); }
+        else { ctx.arc(0, 0, 7, 0, Math.PI*2); }
+        ctx.fillStyle = d.color; ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1; ctx.stroke();
+      }
+      ctx.restore();
+    }
     ctx.restore();
     // Line back to player
     ctx.save();
