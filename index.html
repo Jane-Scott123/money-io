@@ -1258,24 +1258,10 @@ function drawBotCloud(bot) {
     const r = 4 + cc.denomIdx * 0.8;
     const d = DENOMINATIONS[cc.denomIdx];
     ctx.save();
-    ctx.globalAlpha = 0.75;
+    ctx.globalAlpha = 0.85;
     ctx.translate(cx, cy);
-    if (d.isBill) {
-      ctx.fillStyle = d.color;
-      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
-      ctx.lineWidth = 0.5;
-      ctx.beginPath();
-      ctx.roundRect(-r, -r*0.6, r*2, r*1.2, 2);
-      ctx.fill(); ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI*2);
-      ctx.fillStyle = d.color;
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
-      ctx.lineWidth = 0.5;
-      ctx.stroke();
-    }
+    if (d.isBill) drawBillArt(cc.denomIdx, r, (cx*0.01) % 1);
+    else drawCoinArt(cc.denomIdx, r, (cx*0.01) % 1);
     ctx.restore();
   });
 }
@@ -1899,103 +1885,251 @@ function drawSafeZone() {
   ctx.restore();
 }
 
-// ---- Realistic gem rendering (centered at 0,0; ctx already translated) ----
-function polyPath(pts) {
-  ctx.beginPath();
-  pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
-  ctx.closePath();
+// =====================================================================
+//  COLLECTIBLE / CHARACTER ART  — reusable, offscreen-cached item sprites
+//  Each item type has one builder (static art baked to an offscreen canvas)
+//  plus a cheap animated overlay (glint/sparkle/shine) drawn live at 60fps.
+//  All draw functions assume ctx is already translated to the item centre.
+// =====================================================================
+const _spriteCache = new Map();
+function _sprite(key, r, pad, builder) {
+  const R = Math.max(5, Math.round(r));
+  const k = key + ':' + R;
+  let cv = _spriteCache.get(k);
+  if (cv) return cv;
+  const dim = Math.ceil((R + pad) * 2);
+  cv = document.createElement('canvas');
+  cv.width = dim; cv.height = dim;
+  const g = cv.getContext('2d');
+  g.translate(dim / 2, dim / 2);
+  builder(g, R);
+  _spriteCache.set(k, cv);
+  if (_spriteCache.size > 600) { const f = _spriteCache.keys().next().value; _spriteCache.delete(f); }
+  return cv;
 }
-// Clean faceted gem: gradient body, subtle table facet, soft highlight — no busy lines.
-function drawCutGem(pts, r, bright, dark, edge) {
-  polyPath(pts);
-  const g = ctx.createLinearGradient(-r*0.5, -r, r*0.5, r);
-  g.addColorStop(0, bright); g.addColorStop(1, dark);
-  ctx.fillStyle = g; ctx.fill();
-  ctx.strokeStyle = edge; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
-  // table (flat top) — subtle lighter inset
-  const tp = pts.map(p => [p[0]*0.5, p[1]*0.5]);
-  polyPath(tp);
-  ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill();
-  // soft highlight in the top-left
-  ctx.save();
-  polyPath(pts); ctx.clip();
-  ctx.beginPath();
-  ctx.ellipse(-r*0.32, -r*0.4, r*0.5, r*0.22, -0.6, 0, Math.PI*2);
-  ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.fill();
-  ctx.restore();
+function _blit(cv) { ctx.drawImage(cv, -cv.width / 2, -cv.height / 2); }
+function _poly(g, pts) { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); }
+function _rr(g, x, y, w, h, rad) {
+  rad = Math.min(rad, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + rad, y);
+  g.arcTo(x + w, y, x + w, y + h, rad);
+  g.arcTo(x + w, y + h, x, y + h, rad);
+  g.arcTo(x, y + h, x, y, rad);
+  g.arcTo(x, y, x + w, y, rad);
+  g.closePath();
 }
-// 3D metal ingot bar
-function drawBar(r, topCol, faceTop, faceBot, edge) {
-  const w = r*2.0, h = r*1.15, tw = w*0.74, topH = r*0.5;
-  polyPath([[-tw/2,-h/2],[tw/2,-h/2],[tw/2-r*0.12,-h/2-topH],[-tw/2+r*0.12,-h/2-topH]]);
-  ctx.fillStyle = topCol; ctx.fill(); ctx.strokeStyle = edge; ctx.lineWidth = 1.5; ctx.lineJoin='round'; ctx.stroke();
-  polyPath([[-tw/2,-h/2],[tw/2,-h/2],[w/2,h/2],[-w/2,h/2]]);
-  const g = ctx.createLinearGradient(0,-h/2,0,h/2);
-  g.addColorStop(0, faceTop); g.addColorStop(1, faceBot);
-  ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = edge; ctx.lineWidth = 1.5; ctx.stroke();
-  // sheen streak
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(-w*0.28, -h/2+3); ctx.lineTo(-w*0.1, h/2-3); ctx.stroke();
-}
-// Sphere with radial shine (bronze coin, pearl)
-function drawSphere(r, c0, c1, c2, edge) {
-  const g = ctx.createRadialGradient(-r*0.32, -r*0.34, r*0.1, 0, 0, r);
-  g.addColorStop(0, c0); g.addColorStop(0.55, c1); g.addColorStop(1, c2);
-  ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2);
-  ctx.fillStyle = g; ctx.fill();
-  ctx.strokeStyle = edge; ctx.lineWidth = 1.5; ctx.stroke();
-  ctx.beginPath(); ctx.ellipse(-r*0.33,-r*0.36, r*0.26, r*0.15, -0.6, 0, Math.PI*2);
-  ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fill();
+function _mix(a, b, t) { return [a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t, a[2] + (b[2]-a[2])*t]; }
+function _rgb(c) { return `rgb(${c[0]|0},${c[1]|0},${c[2]|0})`; }
+function _portrait(g, r, color) {
+  g.fillStyle = color;
+  g.beginPath(); g.ellipse(0, -r*0.06, r*0.2, r*0.26, 0, 0, Math.PI*2); g.fill(); // head
+  g.beginPath();
+  g.moveTo(-r*0.32, r*0.46); g.quadraticCurveTo(0, 0, r*0.32, r*0.46);
+  g.lineTo(r*0.32, r*0.54); g.lineTo(-r*0.32, r*0.54); g.closePath(); g.fill(); // shoulders
 }
 
-// Draw a gem to look like the real stone. ctx already translated to center.
-function drawGem(name, r) {
-  if (name === 'Bronze') {
-    drawSphere(r, '#f4c088', '#c17d33', '#7a4a1e', '#5e3714');
-  } else if (name === 'Silver') {
-    // Silver bar
-    drawBar(r, '#f2f2f6', '#dcdce2', '#9a9aa2', '#7a7a82');
-  } else if (name === 'Gold') {
-    // Gold bar
-    drawBar(r, '#ffe9a0', '#ffd23f', '#d99a00', '#b98800');
+// ---- style tables ----
+const COIN_STYLES = {
+  0:{base:'#c8813c',light:'#f0b878',dark:'#7c4a1d',rim:'#5e3714',emboss:'#6e4320'}, // penny copper
+  1:{base:'#b9bcc2',light:'#eef1f5',dark:'#7d808a',rim:'#5f626b',emboss:'#6f727b'}, // nickel silver
+  2:{base:'#d7dae1',light:'#ffffff',dark:'#969aa6',rim:'#74798a',emboss:'#828796'}, // dime bright silver
+  3:{base:'#aebccf',light:'#e6eef8',dark:'#6a7c97',rim:'#4e5e78',emboss:'#5f7089'}, // quarter cool steel
+  _gold:{base:'#e3b84a',light:'#ffe9a0',dark:'#9a7d1e',rim:'#7a6214',emboss:'#8a6f1c'}, // dollar coin golden
+};
+const BILL_STYLES = {
+  4 :{p1:'#dff2df',p2:'#b4dfb9',bd:'#2f7d46',bi:'#5fae6e',orn:'#2f7d46',pat:'#7cc98c',por:'#2f7d46',ink:'#1b5e2a'},
+  5 :{p1:'#cdebd0',p2:'#9bd2a3',bd:'#2b7a44',bi:'#4fa362',orn:'#2b7a44',pat:'#6cbe7d',por:'#2b7a44',ink:'#17511f'},
+  6 :{p1:'#bfe3c6',p2:'#83c593',bd:'#236b3b',bi:'#45995a',orn:'#236b3b',pat:'#5cae70',por:'#236b3b',ink:'#123f1b'},
+  7 :{p1:'#c6cfe0',p2:'#8290b8',bd:'#28396b',bi:'#4a5e95',orn:'#28396b',pat:'#5a6ea0',por:'#28396b',ink:'#172448'},
+  8 :{p1:'#e6c6cc',p2:'#c27782',bd:'#8e1d2a',bi:'#b84653',orn:'#8e1d2a',pat:'#c06470',por:'#8e1d2a',ink:'#5e0d16'},
+  9 :{p1:'#d9c6e6',p2:'#a680c4',bd:'#5a2b7a',bi:'#7d4f9f',orn:'#5a2b7a',pat:'#8f64b0',por:'#5a2b7a',ink:'#3a1552'},
+  10:{p1:'#efe3cf',p2:'#d3ba90',bd:'#8a6b3b',bi:'#b08a52',orn:'#8a6b3b',pat:'#c0a070',por:'#6e5228',ink:'#5a4322',vintage:true},
+  11:{p1:'#ece0c8',p2:'#cbae7f',bd:'#7a5a2f',bi:'#a07c45',orn:'#7a5a2f',pat:'#b89760',por:'#5e4420',ink:'#4a3519',vintage:true},
+  12:{p1:'#e4d3b3',p2:'#bb9a5e',bd:'#6a4a22',bi:'#8f6c38',orn:'#6a4a22',pat:'#a8824a',por:'#4e3614',ink:'#3a2810',vintage:true},
+  13:{p1:'#3a3326',p2:'#141208',bd:'#d4af37',bi:'#ffe9a0',orn:'#d4af37',pat:'#8a7020',por:'#d4af37',ink:'#ffd700',gold:true},
+};
+const GEM_SCHEMES = {
+  Sapphire:{rgb:[70,130,230], edge:'rgba(200,225,255,0.9)', glow:'90,150,255'},
+  Ruby:    {rgb:[230,60,90],  edge:'rgba(255,210,216,0.9)', glow:'255,80,110'},
+  Emerald: {rgb:[50,200,120], edge:'rgba(210,255,225,0.9)', glow:'60,220,140'},
+  Diamond: {rgb:[190,235,255],edge:'rgba(240,252,255,0.95)',glow:'200,245,255'},
+  Amethyst:{rgb:[170,110,235],edge:'rgba(230,210,255,0.9)', glow:'185,120,255'},
+};
+const METAL_STYLES = {
+  Bronze:  {nugget:true, base:'#c17d33', light:'#f4c088', dark:'#6e4320', edge:'#4e2f12'},
+  Silver:  {top:'#f6f6fa', faceTop:'#e4e4ea', faceMid:'#c6c6ce', faceBot:'#9a9aa4', edge:'#7a7a84', stamp:'999'},
+  Gold:    {top:'#ffe9a0', faceTop:'#ffd23f', faceMid:'#eab53a', faceBot:'#c9920d', edge:'#a87c0e', stamp:'999'},
+  Platinum:{top:'#eef2f6', faceTop:'#dfe8ef', faceMid:'#c2cfda', faceBot:'#9fb0bf', edge:'#7f90a0', stamp:'PT'},
+};
+
+// ---- builders (draw on offscreen context g, centred at 0,0) ----
+function _buildCoin(g, r, st) {
+  const grad = g.createRadialGradient(-r*0.35, -r*0.4, r*0.1, 0, 0, r);
+  grad.addColorStop(0, st.light); grad.addColorStop(0.55, st.base); grad.addColorStop(1, st.dark);
+  g.beginPath(); g.arc(0,0,r,0,Math.PI*2); g.fillStyle = grad; g.fill();
+  g.lineWidth = Math.max(2, r*0.12); g.strokeStyle = st.rim; g.stroke();           // raised outer rim / edge shadow
+  g.beginPath(); g.arc(0,0,r*0.78,0,Math.PI*2); g.lineWidth = Math.max(1, r*0.05);
+  g.strokeStyle = 'rgba(0,0,0,0.18)'; g.stroke();                                   // inner ring
+  g.beginPath(); g.arc(0,0,r*0.73,0,Math.PI*2); g.strokeStyle = 'rgba(255,255,255,0.25)';
+  g.lineWidth = Math.max(1, r*0.04); g.stroke();
+  _portrait(g, r*0.9, st.emboss);                                                   // embossed portrait
+  g.save(); g.globalAlpha = 0.18; _portrait(g, r*0.9, '#ffffff'); g.restore();      // emboss highlight
+  g.save(); g.beginPath(); g.arc(0,0,r,0,Math.PI*2); g.clip();                      // static diagonal highlight
+  const sg = g.createLinearGradient(-r, -r, r, r);
+  sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(0.46, 'rgba(255,255,255,0)');
+  sg.addColorStop(0.5, 'rgba(255,255,255,0.22)'); sg.addColorStop(0.56, 'rgba(255,255,255,0)');
+  g.fillStyle = sg; g.fillRect(-r, -r, r*2, r*2); g.restore();
+}
+function _buildBill(g, r, st, symbol) {
+  const w = r*2.2, h = r*1.4, rad = Math.min(8, r*0.3);
+  const pg = g.createLinearGradient(0, -h/2, 0, h/2);
+  pg.addColorStop(0, st.p1); pg.addColorStop(1, st.p2);
+  g.fillStyle = pg; _rr(g, -w/2, -h/2, w, h, rad); g.fill();
+  g.save(); _rr(g, -w/2, -h/2, w, h, rad); g.clip();                                // faint repeating pattern
+  g.strokeStyle = st.pat; g.lineWidth = 0.6; g.globalAlpha = 0.45;
+  for (let yy = -h/2; yy < h/2; yy += Math.max(3, r*0.2)) { g.beginPath(); g.moveTo(-w/2, yy); g.lineTo(w/2, yy + r*0.12); g.stroke(); }
+  g.globalAlpha = 1; g.restore();
+  g.strokeStyle = st.bd; g.lineWidth = Math.max(1.5, r*0.08); _rr(g, -w/2+2, -h/2+2, w-4, h-4, Math.min(6, r*0.25)); g.stroke(); // border
+  g.strokeStyle = st.bi; g.lineWidth = 1; _rr(g, -w/2+5, -h/2+5, w-10, h-10, Math.min(5, r*0.2)); g.stroke();
+  g.fillStyle = st.orn;                                                             // corner ornaments
+  [[-w/2+7,-h/2+7],[w/2-7,-h/2+7],[-w/2+7,h/2-7],[w/2-7,h/2-7]].forEach(c => { g.beginPath(); g.arc(c[0], c[1], r*0.13, 0, Math.PI*2); g.fill(); });
+  g.save();                                                                          // centre oval portrait
+  g.beginPath(); g.ellipse(0, 0, w*0.16, h*0.34, 0, 0, Math.PI*2);
+  g.fillStyle = 'rgba(255,255,255,0.18)'; g.fill(); g.strokeStyle = st.bd; g.lineWidth = 1; g.stroke();
+  g.beginPath(); g.ellipse(0, 0, w*0.16, h*0.34, 0, 0, Math.PI*2); g.clip();
+  _portrait(g, h*0.52, st.por); g.restore();
+  g.fillStyle = st.ink; g.font = `bold ${Math.max(6, r*0.42)}px Georgia, serif`;    // corner denomination numbers
+  g.textAlign = 'left';  g.textBaseline = 'top';    g.fillText(symbol, -w/2+8, -h/2+6);
+  g.textAlign = 'right'; g.textBaseline = 'bottom'; g.fillText(symbol, w/2-8, h/2-6);
+  g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = Math.max(1, r*0.06);       // curl/fold highlight
+  g.beginPath(); g.moveTo(-w/2+4, -h/2+h*0.22); g.quadraticCurveTo(0, -h/2+h*0.05, w/2-4, -h/2+h*0.2); g.stroke();
+}
+function _buildGem(g, r, sc) {
+  g.save();                                                                          // soft colored glow
+  const glow = g.createRadialGradient(0,0,r*0.5, 0,0,r*1.55);
+  glow.addColorStop(0, `rgba(${sc.glow},0.45)`); glow.addColorStop(1, `rgba(${sc.glow},0)`);
+  g.fillStyle = glow; g.beginPath(); g.arc(0,0,r*1.55,0,Math.PI*2); g.fill(); g.restore();
+  const n = 8, outer = [];
+  for (let i=0;i<n;i++){ const a = -Math.PI/2 + i*(Math.PI*2/n); outer.push([Math.cos(a)*r, Math.sin(a)*r*1.04]); }
+  const table = outer.map(p => [p[0]*0.5, p[1]*0.5]);
+  const dark = _mix(sc.rgb,[0,0,0],0.5), lite = _mix(sc.rgb,[255,255,255],0.45);
+  _poly(g, outer);
+  const bg = g.createLinearGradient(0,-r,0,r); bg.addColorStop(0, _rgb(lite)); bg.addColorStop(1, _rgb(dark));
+  g.fillStyle = bg; g.fill(); g.strokeStyle = sc.edge; g.lineWidth = 1.5; g.lineJoin = 'round'; g.stroke();
+  for (let i=0;i<n;i++){                                                             // polygon facets, each a different shade
+    const a = outer[i], b = outer[(i+1)%n], tb = table[(i+1)%n], ta = table[i];
+    _poly(g, [a,b,tb,ta]);
+    g.fillStyle = _rgb(_mix(dark, lite, (i%2 ? 0.28 : 0.72)));
+    g.fill(); g.strokeStyle = 'rgba(255,255,255,0.12)'; g.lineWidth = 0.5; g.stroke();
+  }
+  _poly(g, table); g.fillStyle = `rgba(255,255,255,0.5)`; g.fill();                  // bright table
+  g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 1; g.stroke();
+}
+function _buildBar(g, r, st) {
+  const w = r*2.0, h = r*1.15, tw = w*0.74, topH = r*0.5;
+  _poly(g, [[-tw/2,-h/2],[tw/2,-h/2],[tw/2-r*0.12,-h/2-topH],[-tw/2+r*0.12,-h/2-topH]]); // top bevel face
+  g.fillStyle = st.top; g.fill(); g.strokeStyle = st.edge; g.lineWidth = 1.5; g.lineJoin='round'; g.stroke();
+  _poly(g, [[-tw/2,-h/2],[tw/2,-h/2],[w/2,h/2],[-w/2,h/2]]);                          // front face
+  const fg = g.createLinearGradient(0,-h/2,0,h/2);
+  fg.addColorStop(0, st.faceTop); fg.addColorStop(0.5, st.faceMid); fg.addColorStop(1, st.faceBot);
+  g.fillStyle = fg; g.fill(); g.strokeStyle = st.edge; g.lineWidth = 1.5; g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 1;                          // bevel highlight
+  g.beginPath(); g.moveTo(-w/2+3,-h/2+3); g.lineTo(w/2-3,-h/2+3); g.stroke();
+  g.fillStyle = 'rgba(0,0,0,0.22)'; g.font = `bold ${r*0.42}px Arial`;                // stamped marking
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(st.stamp, 0, h*0.1);
+  g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillText(st.stamp, -0.6, h*0.1-0.6);
+}
+function _buildNugget(g, r, st) {
+  const n = 10, pts = [];
+  for (let i=0;i<n;i++){ const a = i/n*Math.PI*2; const rr = r*(0.78 + 0.22*(((i*7)%5)/5)); pts.push([Math.cos(a)*rr, Math.sin(a)*rr*0.86]); }
+  _poly(g, pts);
+  const grad = g.createRadialGradient(-r*0.3,-r*0.32,r*0.1, 0,0,r);
+  grad.addColorStop(0, st.light); grad.addColorStop(0.6, st.base); grad.addColorStop(1, st.dark);
+  g.fillStyle = grad; g.fill(); g.strokeStyle = st.edge; g.lineWidth = 1.5; g.lineJoin='round'; g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.5)'; g.beginPath(); g.ellipse(-r*0.3,-r*0.32,r*0.22,r*0.12,-0.6,0,Math.PI*2); g.fill();
+}
+function _buildPearl(g, r) {
+  const grad = g.createRadialGradient(-r*0.32,-r*0.34,r*0.1, 0,0,r);
+  grad.addColorStop(0,'#ffffff'); grad.addColorStop(0.55,'#f4eede'); grad.addColorStop(1,'#d8cdb8');
+  g.beginPath(); g.arc(0,0,r,0,Math.PI*2); g.fillStyle = grad; g.fill();
+  g.strokeStyle = 'rgba(180,170,150,0.9)'; g.lineWidth = 1.5; g.stroke();
+  g.beginPath(); g.ellipse(r*0.28,r*0.22,r*0.5,r*0.34,0.5,0,Math.PI*2); g.fillStyle='rgba(180,200,255,0.16)'; g.fill();
+  g.beginPath(); g.ellipse(-r*0.33,-r*0.36,r*0.26,r*0.15,-0.6,0,Math.PI*2); g.fillStyle='rgba(255,255,255,0.8)'; g.fill();
+}
+
+// ---- live animated overlays (cheap, drawn on main ctx at centre) ----
+function _glintCircle(r, t) {
+  if (t > 0.5) return;
+  const p = t * 2;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.clip();
+  ctx.translate(-r*1.2 + p*r*2.4, 0); ctx.rotate(-0.4);
+  const g = ctx.createLinearGradient(-r*0.22,0,r*0.22,0);
+  g.addColorStop(0,'rgba(255,255,255,0)'); g.addColorStop(0.5,'rgba(255,255,255,0.55)'); g.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle = g; ctx.fillRect(-r*0.22,-r*2,r*0.44,r*4);
+  ctx.restore();
+}
+function _shineBand(r, w, h, t, strength, rounded) {
+  if (t >= 0.5) return;
+  const p = t * 2;
+  ctx.save();
+  ctx.beginPath(); if (rounded) ctx.roundRect(-w/2,-h/2,w,h,r*0.25); else ctx.arc(0,0,r,0,Math.PI*2); ctx.clip();
+  ctx.translate(-w*0.7 + p*w*1.4, 0); ctx.rotate(-0.35);
+  const g = ctx.createLinearGradient(-r*0.2,0,r*0.2,0);
+  g.addColorStop(0,'rgba(255,255,255,0)'); g.addColorStop(0.5,`rgba(255,255,255,${strength})`); g.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle = g; ctx.fillRect(-r*0.2,-h,r*0.4,h*2);
+  ctx.restore();
+}
+function _sparkle(r, t) {
+  const tw = Math.sin(t * Math.PI * 2);
+  if (tw <= 0.12) return;
+  ctx.save();
+  ctx.globalAlpha = tw;
+  ctx.translate(-r*0.28, -r*0.34);
+  const s = r * (0.28 + 0.24 * tw);
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.beginPath();
+  ctx.moveTo(0,-s); ctx.quadraticCurveTo(0,0,s,0); ctx.quadraticCurveTo(0,0,0,s);
+  ctx.quadraticCurveTo(0,0,-s,0); ctx.quadraticCurveTo(0,0,0,-s); ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+// ---- public art draw functions (ctx already translated to centre) ----
+function drawCoinArt(denomIdx, r, seed) {
+  const st = COIN_STYLES[denomIdx] || COIN_STYLES._gold;
+  _blit(_sprite('coin' + denomIdx, r, 3, (g, R) => _buildCoin(g, R, st)));
+  _glintCircle(r, (Date.now()*0.00022 + (seed||0)) % 1);
+}
+function drawBillArt(denomIdx, r, seed) {
+  const st = BILL_STYLES[denomIdx] || BILL_STYLES[4];
+  _blit(_sprite('bill' + denomIdx, r, Math.ceil(r*0.2) + 4, (g, R) => _buildBill(g, R, st, DENOMINATIONS[denomIdx].symbol)));
+  _shineBand(r, r*2.2, r*1.4, (Date.now()*0.00016 + (seed||0)) % 1, 0.3, true);
+}
+function drawGemArt(name, r, seed) {
+  const sc = GEM_SCHEMES[name] || GEM_SCHEMES.Diamond;
+  _blit(_sprite('gem' + name, r, Math.ceil(r*0.6) + 3, (g, R) => _buildGem(g, R, sc)));
+  _sparkle(r, (Date.now()*0.0009 + (seed||0)*3) % 1);
+}
+function drawMetalArt(name, r, seed) {
+  const st = METAL_STYLES[name] || METAL_STYLES.Silver;
+  _blit(_sprite('metal' + name, r, Math.ceil(r*0.15) + 5, (g, R) => st.nugget ? _buildNugget(g, R, st) : _buildBar(g, R, st)));
+  _shineBand(r, r*2.0, st.nugget ? r*1.7 : r*1.65, (Date.now()*0.0002 + (seed||0)) % 1, 0.5, !st.nugget);
+}
+function drawPearlArt(r, seed) {
+  _blit(_sprite('pearl', r, 3, (g, R) => _buildPearl(g, R)));
+  _glintCircle(r, (Date.now()*0.00025 + (seed||0)) % 1);
+}
+
+// Gem-world dispatcher: metals → bars/nuggets, Pearl → pearl, gems → faceted gems.
+function drawGem(name, r, seed) {
+  if (name === 'Bronze' || name === 'Silver' || name === 'Gold' || name === 'Platinum') {
+    drawMetalArt(name, r, seed);
   } else if (name === 'Pearl') {
-    drawSphere(r, '#ffffff', '#f4eede', '#d8cdb8', 'rgba(180,170,150,0.9)');
-    ctx.beginPath(); ctx.ellipse(r*0.28, r*0.22, r*0.5, r*0.34, 0.5, 0, Math.PI*2);
-    ctx.fillStyle = 'rgba(180,200,255,0.16)'; ctx.fill();
-  } else if (name === 'Sapphire') {
-    // Round brilliant, blue — smooth octagon
-    const pts=[]; for(let i=0;i<8;i++){const a=Math.PI/8+i*Math.PI/4; pts.push([Math.cos(a)*r, Math.sin(a)*r]);}
-    drawCutGem(pts, r, '#6fb3ff', '#123f9e', 'rgba(200,225,255,0.85)');
-  } else if (name === 'Ruby') {
-    // Cushion cut, red
-    const s=r*0.98, c=r*0.5;
-    drawCutGem([[-s+c,-s],[s-c,-s],[s,-s+c],[s,s-c],[s-c,s],[-s+c,s],[-s,s-c],[-s,-s+c]],
-      r, '#ff6b7a', '#8e0d1a', 'rgba(255,205,212,0.85)');
-  } else if (name === 'Emerald') {
-    // Emerald (step) cut, green — rectangle with cut corners + a single clean table
-    const px=r*0.72, py=r*0.92, cc=r*0.32;
-    const pts=[[-px+cc,-py],[px-cc,-py],[px,-py+cc],[px,py-cc],[px-cc,py],[-px+cc,py],[-px,py-cc],[-px,-py+cc]];
-    polyPath(pts);
-    const g=ctx.createLinearGradient(0,-py,0,py); g.addColorStop(0,'#4fd58a'); g.addColorStop(1,'#065c2b');
-    ctx.fillStyle=g; ctx.fill(); ctx.strokeStyle='rgba(200,255,220,0.85)'; ctx.lineWidth=2; ctx.lineJoin='round'; ctx.stroke();
-    // single inset step (clean look)
-    polyPath(pts.map(p=>[p[0]*0.6,p[1]*0.6]));
-    ctx.strokeStyle='rgba(255,255,255,0.35)'; ctx.lineWidth=1; ctx.stroke();
-    ctx.fillStyle='rgba(255,255,255,0.12)'; ctx.fill();
-  } else if (name === 'Diamond') {
-    // Brilliant cut diamond — clean crown + pavilion with a gradient
-    const pts=[[-r*0.55,-r*0.68],[r*0.55,-r*0.68],[r,-r*0.22],[0,r*1.02],[-r,-r*0.22]];
-    polyPath(pts);
-    const g=ctx.createLinearGradient(0,-r,0,r); g.addColorStop(0,'#eafaff'); g.addColorStop(1,'#7fc9e4');
-    ctx.fillStyle=g; ctx.fill(); ctx.strokeStyle='rgba(230,250,255,0.95)'; ctx.lineWidth=2; ctx.lineJoin='round'; ctx.stroke();
-    // table
-    polyPath([[-r*0.55,-r*0.68],[r*0.55,-r*0.68],[r*0.33,-r*0.28],[-r*0.33,-r*0.28]]);
-    ctx.fillStyle='rgba(255,255,255,0.45)'; ctx.fill();
-    // two subtle crown lines to the point
-    ctx.strokeStyle='rgba(255,255,255,0.3)'; ctx.lineWidth=1;
-    ctx.beginPath(); ctx.moveTo(-r*0.33,-r*0.28); ctx.lineTo(0,r*1.02); ctx.moveTo(r*0.33,-r*0.28); ctx.lineTo(0,r*1.02); ctx.stroke();
+    drawPearlArt(r, seed);
   } else {
-    ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.fillStyle='#888'; ctx.fill();
+    drawGemArt(name, r, seed);
   }
 }
 
@@ -2003,40 +2137,13 @@ function drawLooseMoney(lm) {
   const d = lm.isGem ? GEM_DENOMINATIONS[lm.denomIdx] : DENOMINATIONS[lm.denomIdx];
   if (!d) return;
   const pulse = 1 + Math.sin(lm.age * 4) * 0.08;
+  const seed = (lm.x * 0.013 + lm.y * 0.007) % 1;
   ctx.save();
   ctx.translate(lm.x, lm.y);
   ctx.scale(pulse, pulse);
-
-  if (d.isGem) {
-    drawGem(d.name, lm.r);
-  } else if (d.isBill) {
-    // Small bill rectangle
-    const w = lm.r * 2.2, h = lm.r * 1.4;
-    ctx.fillStyle = d.color;
-    ctx.strokeStyle = 'rgba(255,255,255,0.4)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(-w/2, -h/2, w, h, 3);
-    ctx.fill(); ctx.stroke();
-    ctx.fillStyle = d.textColor;
-    ctx.font = `bold ${lm.r * 0.7}px Arial`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(d.symbol, 0, 0);
-  } else {
-    ctx.beginPath();
-    ctx.arc(0, 0, lm.r, 0, Math.PI * 2);
-    ctx.fillStyle = d.color;
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.fillStyle = d.textColor;
-    ctx.font = `bold ${lm.r * 0.7}px Arial`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(d.symbol, 0, 0);
-  }
+  if (d.isGem) drawGem(d.name, lm.r, seed);
+  else if (d.isBill) drawBillArt(lm.denomIdx, lm.r, seed);
+  else drawCoinArt(lm.denomIdx, lm.r, seed);
   ctx.restore();
 }
 
@@ -2061,28 +2168,8 @@ function drawCloudCoins() {
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.translate(c.wx, c.wy);
-    if (d.isBill) {
-      const w = r * 2.6, h = r * 1.6;
-      ctx.fillStyle = d.color;
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(-w/2, -h/2, w, h, 3);
-      ctx.fill(); ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI*2);
-      ctx.fillStyle = d.color;
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
-    ctx.fillStyle = d.textColor;
-    ctx.font = `bold ${Math.max(6, r*0.75)}px Arial`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(d.symbol, 0, 0);
+    if (d.isBill) drawBillArt(c.denomIdx, r, (c.wx*0.01) % 1);
+    else drawCoinArt(c.denomIdx, r, (c.wx*0.01) % 1);
     ctx.restore();
   });
 }
@@ -2121,72 +2208,21 @@ function drawEntity(e, isPlayer = false) {
     ctx.globalAlpha = 0.5 + Math.sin(Date.now() * 0.02) * 0.3;
   }
 
+  const seed = (e.x * 0.011) % 1;
   if (gemWorld) {
-    ctx.shadowColor = 'rgba(0,0,0,0.4)';
-    ctx.shadowBlur = 8;
-    drawGem(d.name, r);
+    ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 8;
+    drawGem(d.name, r, seed);
     ctx.shadowBlur = 0;
-    // Eyes
     drawEyes(e.face, r * 0.22, r * 0.5);
   } else if (d.isBill) {
-    // Bill shape: wide rounded rectangle
-    const w = r * 2.2, h = r * 1.4;
-    // Shadow
-    ctx.shadowColor = 'rgba(0,0,0,0.5)';
-    ctx.shadowBlur = 10;
-    ctx.fillStyle = d.color;
-    ctx.strokeStyle = isPlayer ? '#fff' : 'rgba(255,255,255,0.4)';
-    ctx.lineWidth = isPlayer ? 3 : 1.5;
-    ctx.beginPath();
-    ctx.roundRect(-w/2, -h/2, w, h, 8);
-    ctx.fill(); ctx.stroke();
+    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 10;
+    drawBillArt(e.denomIdx, r, seed);
     ctx.shadowBlur = 0;
-
-    // Inner border detail
-    ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(-w/2 + 4, -h/2 + 4, w - 8, h - 8, 5);
-    ctx.stroke();
-
-    // Symbol text
-    ctx.fillStyle = d.textColor;
-    ctx.font = `bold ${r * 0.55}px Arial`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(d.symbol, 0, -2);
-
-    // Eyes
     drawEyes(e.face, r * 0.22, r * 0.5);
-
   } else {
-    // Coin shape
-    ctx.shadowColor = 'rgba(0,0,0,0.4)';
-    ctx.shadowBlur = 8;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fillStyle = d.color;
-    ctx.fill();
-    ctx.strokeStyle = isPlayer ? '#fff' : 'rgba(255,255,255,0.5)';
-    ctx.lineWidth = isPlayer ? 3 : 2;
-    ctx.stroke();
+    ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 8;
+    drawCoinArt(e.denomIdx, r, seed);
     ctx.shadowBlur = 0;
-
-    // Inner circle detail
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.75, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,255,255,0.2)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // Symbol
-    ctx.fillStyle = d.textColor;
-    ctx.font = `bold ${r * 0.55}px Arial`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(d.symbol, 0, -2);
-
-    // Eyes
     drawEyes(e.face, r * 0.28, r * 0.55);
   }
 
