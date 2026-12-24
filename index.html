@@ -206,13 +206,12 @@ const BASE_SPEEDS = [210, 200, 195, 185, 175, 160, 148, 138, 125, 112, 100, 90, 
 // ===================== UPGRADE DEFINITIONS =====================
 // costs are in cents (matching the game's value unit)
 const UPGRADE_DEFS = [
-  { id: 'speed',    name: 'Move Speed',        desc: 'Passive: +15% speed per level',              max: 10, costs: [8,20,45,95,190,360,650,1150,2000,3400] },
-  { id: 'radius',   name: 'Eat Radius',        desc: 'Passive: +40% eat range per level (green ring)', max: 5, costs: [25,85,250,700,1900] },
-  { id: 'magnet',   name: 'Magnetism',         desc: 'Passive: pull loose money ≤ your size toward you', max: 8, costs: [15,45,115,280,620,1300,2600,5000] },
-  { id: 'armor',    name: 'Armor',             desc: 'Passive: survive a hit from a bigger player (shows hits left)', max: 5, costs: [200,600,1500,4000,10000] },
-  { id: 'bait',     name: 'Counterfeit Bait',  desc: 'Press Q in-game to drop a decoy — eaters get downgraded', max: 5, costs: [40,110,300,800,2000] },
-  { id: 'moneybomb',name: 'Money Bomb',        desc: 'One-time: buying this instantly scatters cash across the map (no key needed)', max: 1, costs: [50000] },
-  { id: 'minions',  name: 'Money Minions',    desc: 'Buy to deploy a helper that auto-collects gems near your size (one per level)', max: 5, costs: [60,200,650,2000,6000] },
+  { id: 'speed',    name: 'Move Speed',        desc: 'Passive: +15% speed per level',              max: 10, costs: [8,24,70,190,480,1150,2700,6000,13000,28000] },
+  { id: 'radius',   name: 'Eat Radius',        desc: 'Passive: +60% eat range per level (green ring)', max: 5, costs: [25,100,360,1200,3800] },
+  { id: 'magnet',   name: 'Magnetism',         desc: 'Passive: gently pull loose money ≤ your size toward you', max: 8, costs: [15,55,180,520,1400,3600,9000,22000] },
+  { id: 'armor',    name: 'Armor',             desc: 'Passive: survive a hit from a bigger player (shows hits left)', max: 5, costs: [200,700,2200,6500,18000] },
+  { id: 'bait',     name: 'Counterfeit Bait',  desc: 'Press Q in-game to drop a decoy — eaters get downgraded', max: 5, costs: [40,130,420,1300,3800] },
+  { id: 'minions',  name: 'Money Minions',    desc: 'Buy to deploy a helper that auto-collects gems near your size (one per level)', max: 5, costs: [60,220,820,3000,10500] },
 ];
 
 // ===================== STATE =====================
@@ -481,6 +480,44 @@ function inSafeZone(x, y) {
          x < SAFE_ZONE.x + SAFE_ZONE.w && y < SAFE_ZONE.y + SAFE_ZONE.h;
 }
 
+// Per-tier spawn proportions for the current world (from the cumulative rarity tables)
+function denomProportions() {
+  const rar = inGemWorld ? GEM_RARITY : DENOM_RARITY;
+  const props = [];
+  let prev = 0;
+  for (let i = 0; i < rar.length; i++) { props.push(rar[i] - prev); prev = rar[i]; }
+  return props;
+}
+
+// Make one loose item of a specific denomination (world-aware)
+function makeMoneyOfDenom(di) {
+  const x = 80 + Math.random() * (WORLD_W - 160);
+  const y = 80 + Math.random() * (WORLD_H - 160);
+  if (inGemWorld) {
+    return { x, y, denomIdx: di, value: GEM_DENOMINATIONS[di].value, r: 9 + di * 2.5, age: 0, isGem: true };
+  }
+  if (inSafeZone(x, y)) return { x: 100, y: 100, denomIdx: 0, value: DENOMINATIONS[0].value, r: 6, age: 0 };
+  return { x, y, denomIdx: di, value: DENOMINATIONS[di].value, r: 6 + di * 1.8, age: 0 };
+}
+
+// Keep every denomination near its target count so no single type piles up over time
+// (e.g. uneaten Pearls shouldn't accumulate before you reach Pearl level).
+function restockBalanced(maxSpawn) {
+  const target = targetMoneyCount();
+  const props = denomProportions();
+  const counts = new Array(props.length).fill(0);
+  looseMoney.forEach(lm => { if (lm.denomIdx < counts.length) counts[lm.denomIdx]++; });
+  let spawned = 0;
+  for (let di = 0; di < props.length && spawned < maxSpawn; di++) {
+    const want = Math.round(target * props[di]);
+    while (counts[di] < want && spawned < maxSpawn) {
+      looseMoney.push(makeMoneyOfDenom(di));
+      counts[di]++; spawned++;
+    }
+  }
+  return spawned;
+}
+
 // ===================== GAME INIT =====================
 function startGame() {
   hideAllScreens();
@@ -503,7 +540,7 @@ function startGame() {
   for (let i = 0; i < BOT_COUNT; i++) bots.push(createBot());
 
   looseMoney = [];
-  for (let i = 0; i < targetMoneyCount(); i++) looseMoney.push(createLooseMoney());
+  restockBalanced(targetMoneyCount()); // spawn each denomination at its target count
 
   particles = [];
   baits = [];
@@ -662,14 +699,14 @@ function update(dt) {
   // Loose money magnet (only pulls denominations ≤ player's current denomination)
   const magnetLv = getUpgradeLevel('magnet');
   if (magnetLv > 0) {
-    const magnetRange = magnetLv * 70;
+    const magnetRange = magnetLv * 45; // gentler range than before
     looseMoney.forEach(lm => {
       if (lm.denomIdx > player.denomIdx) return;
       const dx = player.x - lm.x, dy = player.y - lm.y;
       const dist = Math.sqrt(dx*dx + dy*dy);
       if (dist < magnetRange && dist > 1) {
-        lm.x += (dx / dist) * 130 * magnetLv * dt;
-        lm.y += (dy / dist) * 130 * magnetLv * dt;
+        lm.x += (dx / dist) * 65 * magnetLv * dt; // gentler pull
+        lm.y += (dy / dist) * 65 * magnetLv * dt;
       }
     });
   }
@@ -692,11 +729,8 @@ function update(dt) {
   restockTimer -= dt;
   if (restockTimer <= 0) {
     restockTimer = RESTOCK_INTERVAL;
-    const deficit = targetMoneyCount() - looseMoney.length;
-    const batch = Math.min(deficit, 40); // spawn up to 40 per tick to fill big boards faster
-    for (let i = 0; i < batch; i++) {
-      looseMoney.push(inGemWorld ? createGemMoney() : createLooseMoney());
-    }
+    // Refill toward each denomination's target so no type over-accumulates (low tiers first)
+    restockBalanced(60);
   }
 
   // Evolution check: once you have at least `needed` in the cloud, evolve and keep the leftover.
@@ -1045,7 +1079,7 @@ function updateCloud(dt) {
 }
 
 function playerRadius() { return AD()[player.denomIdx].radius; }
-function playerEatRadius() { return playerRadius() * (1.15 + getUpgradeLevel('radius') * 0.40); }
+function playerEatRadius() { return playerRadius() * (1.15 + getUpgradeLevel('radius') * 0.60); }
 function denomRadius(di) { return DENOMINATIONS[di].radius; }
 
 function playerSpeed() {
@@ -1532,9 +1566,9 @@ function enterGemWorld() {
   minions = [];
   baits = []; // counterfeit bills don't carry over between worlds
   matchUpgrades = {};
-  // Repopulate world with gem-flavored loose money (same amount as the money world)
+  // Repopulate world with gems at each tier's target count (inGemWorld is already true here)
   looseMoney = [];
-  for (let i = 0; i < targetMoneyCount(); i++) looseMoney.push(createGemMoney());
+  restockBalanced(targetMoneyCount());
   // Respawn bots at low gem levels
   bots.forEach((b, i) => {
     Object.assign(b, createBot(Math.min(2, Math.floor(i / 6))));
@@ -2364,7 +2398,7 @@ function showUpgrades(fromStart) {
         : `<div class="cost">Cost: ${costLabel} from your cloud</div>
            <button class="btn" style="font-size:12px;padding:8px 16px;${!canAfford ? 'opacity:0.4;' : ''}"
              onclick="buyUpgrade('${def.id}')" ${!canAfford ? 'disabled' : ''}>
-             ${def.id === 'moneybomb' ? 'Buy & Detonate' : `Upgrade (Lv ${lv} → ${lv+1})`}
+             ${def.id === 'minions' ? `Deploy Minion (Lv ${lv} → ${lv+1})` : `Upgrade (Lv ${lv} → ${lv+1})`}
            </button>`
       }
     `;
@@ -2440,21 +2474,7 @@ function buyUpgrade(id) {
   if (id === 'armor') player.armorHits = matchUpgrades.armor;
 
   // Instant / on-buy effects
-  if (id === 'moneybomb') {
-    // Scatter a wave of cash/gems all over the world
-    const denoms = AD();
-    const lo = Math.max(0, Math.min(denoms.length - 2, player.denomIdx - 2));
-    const hi = Math.min(denoms.length - 2, player.denomIdx + 2);
-    for (let i = 0; i < 80; i++) {
-      const di = lo + Math.floor(Math.random() * (hi - lo + 1));
-      const x = 100 + Math.random() * (WORLD_W - 200);
-      const y = 100 + Math.random() * (WORLD_H - 200);
-      looseMoney.push({ x, y, denomIdx: di, value: denoms[di].value, r: 9 + di * 1.8, age: 0, isGem: inGemWorld });
-    }
-    spawnParticles(player.x, player.y, '#ffd700', 40);
-    playTone(80, 1.2, 'sawtooth', 0.3);
-    setTimeout(() => playEvo(player.denomIdx), 100);
-  } else if (id === 'minions') {
+  if (id === 'minions') {
     // Minions appear as soon as you buy them (no key press needed)
     launchMinion();
   }
