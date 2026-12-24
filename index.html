@@ -557,6 +557,11 @@ function startGame() {
   portal = null;
   minions = [];
 
+  // TEMP (testing): jump straight into the Gem World instead of the money world.
+  // Remove this block later to restore normal money-world start.
+  enterGemWorld();
+  return;
+
   showHUD(true);
   gameRunning = true;
   lastTime = 0;
@@ -1526,6 +1531,7 @@ function enterGemWorld() {
   portal = null;
   ghost = null; // no ghost in the gem world
   minions = [];
+  baits = []; // counterfeit bills don't carry over between worlds
   matchUpgrades = {};
   // Repopulate world with gem-flavored loose money (same amount as the money world)
   looseMoney = [];
@@ -1567,6 +1573,9 @@ function createGemMoney() {
 function updateMinions(dt) {
   if (minions.length === 0) return;
   const SPEED = 240;
+  // Build the set of items already claimed by minions so they spread out (no two chase the same one)
+  const claimed = new Set();
+  minions.forEach(mm => { if (mm.target && looseMoney.includes(mm.target)) claimed.add(mm.target); else mm.target = null; });
   for (let i = 0; i < minions.length; i++) {
     const m = minions[i];
     if (m.carrying === undefined) m.carrying = 0;
@@ -1574,6 +1583,7 @@ function updateMinions(dt) {
 
     if (m.mode === 'return' || m.carrying > 0) {
       m.mode = 'return';
+      m.target = null;
       const dx = player.x - m.x, dy = player.y - m.y;
       const d = Math.sqrt(dx*dx + dy*dy) || 1;
       if (d < playerRadius() + 14) {
@@ -1592,25 +1602,31 @@ function updateMinions(dt) {
       continue;
     }
 
-    // Hunt: seek nearest loose money ≤ player's denomination (no range limit — can go far)
-    let best = null, bestDist = Infinity;
-    looseMoney.forEach(lm => {
-      // Collect items from your level down to 3 levels below you
-      if (lm.denomIdx > player.denomIdx || lm.denomIdx < player.denomIdx - 3) return;
-      const dx = lm.x - m.x, dy = lm.y - m.y;
-      const d = dx*dx + dy*dy;
-      if (d < bestDist) { bestDist = d; best = lm; }
-    });
-    if (best) {
-      const dx = best.x - m.x, dy = best.y - m.y;
+    // Keep a valid existing target; otherwise claim the nearest UNCLAIMED collectable item
+    if (m.target && !looseMoney.includes(m.target)) m.target = null;
+    if (!m.target) {
+      let best = null, bestDist = Infinity;
+      looseMoney.forEach(lm => {
+        if (claimed.has(lm)) return; // already another minion's target
+        if (lm.denomIdx > player.denomIdx || lm.denomIdx < player.denomIdx - 3) return;
+        const dx = lm.x - m.x, dy = lm.y - m.y;
+        const d = dx*dx + dy*dy;
+        if (d < bestDist) { bestDist = d; best = lm; }
+      });
+      if (best) { m.target = best; claimed.add(best); }
+    }
+
+    if (m.target) {
+      const dx = m.target.x - m.x, dy = m.target.y - m.y;
       const d = Math.sqrt(dx*dx + dy*dy) || 1;
       m.x += (dx/d) * SPEED * dt;
       m.y += (dy/d) * SPEED * dt;
       if (d < 16) {
         // Grab exactly ONE thing (remember its denomination), then head back
-        m.carrying = best.value;
-        m.carryDenom = best.denomIdx;
-        looseMoney = looseMoney.filter(lm => lm !== best);
+        m.carrying = m.target.value;
+        m.carryDenom = m.target.denomIdx;
+        looseMoney = looseMoney.filter(lm => lm !== m.target);
+        m.target = null;
         m.mode = 'return';
       }
     } else {
