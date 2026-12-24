@@ -611,11 +611,6 @@ function startGame() {
   portal = null;
   minions = [];
 
-  // TEMP (testing): jump straight into the Gem World instead of the money world.
-  // Remove this block later to restore normal money-world start.
-  enterGemWorld();
-  return;
-
   showHUD(true);
   gameRunning = true;
   lastTime = 0;
@@ -629,10 +624,12 @@ function hideAllScreens() {
 }
 function showHUD(show) {
   const d = show ? '' : 'none';
-  ['hud-denom','hud-progress-wrap','hud-leaderboard','hud-value','controls-hint','hud-cloud','upgrade-btn'].forEach(id => {
+  ['hud-progress-wrap','hud-leaderboard','hud-value','controls-hint','hud-cloud','upgrade-btn'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = d;
   });
+  const denomEl = document.getElementById('hud-denom');
+  if (denomEl) denomEl.style.display = 'none'; // removed denomination badge
   document.getElementById('hud-minimap').style.display = show ? '' : 'none';
 }
 
@@ -1024,29 +1021,6 @@ function update(dt) {
     } else { dz.drainTimer = Math.min(dz.drainTimer + dt * 0.5, 0.3); }
   });
 
-  // Escalating heartbeat: plays faster and louder as larger entities close in
-  heartbeatTimer -= dt;
-  if (heartbeatTimer <= 0) {
-    let nearestLargerDist = 9999;
-    bots.forEach(b => {
-      if (b.denomIdx > player.denomIdx) {
-        const dx = b.x - player.x, dy = b.y - player.y;
-        nearestLargerDist = Math.min(nearestLargerDist, Math.sqrt(dx*dx + dy*dy));
-      }
-    });
-    if (ghost) {
-      const gdx = ghost.x - player.x, gdy = ghost.y - player.y;
-      nearestLargerDist = Math.min(nearestLargerDist, Math.sqrt(gdx*gdx + gdy*gdy));
-    }
-    if (nearestLargerDist < 320) {
-      const intensity = Math.max(0, 1 - nearestLargerDist / 320);
-      playHeartbeat(intensity);
-      heartbeatTimer = 0.25 + (1 - intensity) * 0.55;
-    } else {
-      heartbeatTimer = 0.6;
-    }
-  }
-
   // Particles
   particles.forEach(p => { p.x += p.vx*dt; p.y += p.vy*dt; p.life -= dt; p.vy += 80*dt; });
   particles = particles.filter(p => p.life > 0);
@@ -1251,7 +1225,7 @@ function drawBotCloud(bot) {
       ctx.save();
       ctx.globalAlpha = 0.8;
       ctx.translate(cx, cy);
-      drawGem(GEM_DENOMINATIONS[gi].name, 6 + gi * 1.1);
+      drawGem(GEM_DENOMINATIONS[gi].name, 6 + gi * 1.1, _gs(cc));
       ctx.restore();
       return;
     }
@@ -1260,8 +1234,8 @@ function drawBotCloud(bot) {
     ctx.save();
     ctx.globalAlpha = 0.85;
     ctx.translate(cx, cy);
-    if (d.isBill) drawBillArt(cc.denomIdx, r, (cx*0.01) % 1);
-    else drawCoinArt(cc.denomIdx, r, (cx*0.01) % 1);
+    if (d.isBill) drawBillArt(cc.denomIdx, r, _gs(cc));
+    else drawCoinArt(cc.denomIdx, r, _gs(cc));
     ctx.restore();
   });
 }
@@ -2152,11 +2126,15 @@ function drawGem(name, r, seed) {
   }
 }
 
+// Stable per-item shine/sparkle phase (independent of position, so it never syncs up
+// or speeds up when the item moves fast)
+function _gs(o) { if (o._gs === undefined) o._gs = Math.random(); return o._gs; }
+
 function drawLooseMoney(lm) {
   const d = lm.isGem ? GEM_DENOMINATIONS[lm.denomIdx] : DENOMINATIONS[lm.denomIdx];
   if (!d) return;
   const pulse = 1 + Math.sin(lm.age * 4) * 0.08;
-  const seed = (lm.x * 0.013 + lm.y * 0.007) % 1;
+  const seed = _gs(lm);
   ctx.save();
   ctx.translate(lm.x, lm.y);
   ctx.scale(pulse, pulse);
@@ -2178,7 +2156,7 @@ function drawCloudCoins() {
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(c.wx, c.wy);
-      drawGem(gd.name, gr);
+      drawGem(gd.name, gr, _gs(c));
       ctx.restore();
       return;
     }
@@ -2187,8 +2165,8 @@ function drawCloudCoins() {
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.translate(c.wx, c.wy);
-    if (d.isBill) drawBillArt(c.denomIdx, r, (c.wx*0.01) % 1);
-    else drawCoinArt(c.denomIdx, r, (c.wx*0.01) % 1);
+    if (d.isBill) drawBillArt(c.denomIdx, r, _gs(c));
+    else drawCoinArt(c.denomIdx, r, _gs(c));
     ctx.restore();
   });
 }
@@ -2227,7 +2205,7 @@ function drawEntity(e, isPlayer = false) {
     ctx.globalAlpha = 0.5 + Math.sin(Date.now() * 0.02) * 0.3;
   }
 
-  const seed = (e.x * 0.011) % 1;
+  const seed = _gs(e);
   if (gemWorld) {
     ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 8;
     drawGem(d.name, r, seed);
