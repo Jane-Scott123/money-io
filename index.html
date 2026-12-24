@@ -382,8 +382,21 @@ function spendExact(cloud, targetCents) {
   return true;
 }
 
+// Exact change for `amount` using the active world's denominations, largest-first (a value-1 coin
+// exists in every ladder, so this always sums to exactly `amount`).
+function greedyChange(amount) {
+  const denoms = AD();
+  const coins = [];
+  let remaining = amount;
+  for (let i = denoms.length - 1; i >= 0 && remaining > 0; i--) {
+    const v = denoms[i].value;
+    while (v <= remaining) { coins.push({ denomIdx: i, value: v }); remaining -= v; }
+  }
+  return coins;
+}
+
 // Spend exactly `costCents` from the cloud: remove coins covering the cost, then refund any
-// overpayment back as change so the net deduction equals the price (works in both worlds).
+// overpayment back as exact change so the net deduction equals the price (works in both worlds).
 function spendCloudCoins(costCents) {
   if (cloudValue(player.cloud) < costCents) return false;
   // Sort ascending so we spend smallest coins first
@@ -398,7 +411,7 @@ function spendCloudCoins(costCents) {
   player.cloud = player.cloud.filter(c => !toRemove.has(c));
   const overpay = removed - costCents;
   if (overpay > 0) {
-    makeRandomChange(overpay).forEach(coin =>
+    greedyChange(overpay).forEach(coin =>
       addToCloud(player.x + (Math.random()-0.5)*24, player.y + (Math.random()-0.5)*24, coin.denomIdx, coin.value));
   }
   return true;
@@ -2445,6 +2458,13 @@ function makeRandomChange(totalCents) {
     const pick = fits[Math.floor(Math.random() * fits.length)];
     coins.push({ denomIdx: pick, value: denoms[pick].value });
     remaining -= denoms[pick].value;
+  }
+  // Top up any leftover exactly (largest-first) so the full amount is always returned
+  if (remaining > 0) {
+    for (let i = denoms.length - 1; i >= 0 && remaining > 0; i--) {
+      const v = denoms[i].value;
+      while (v <= remaining) { coins.push({ denomIdx: i, value: v }); remaining -= v; }
+    }
   }
   return coins;
 }
