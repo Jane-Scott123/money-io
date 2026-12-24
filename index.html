@@ -2005,13 +2005,32 @@ function _buildBill(g, r, st, symbol) {
   g.strokeStyle = 'rgba(255,255,255,0.25)'; g.lineWidth = Math.max(1, r*0.06);       // curl/fold highlight
   g.beginPath(); g.moveTo(-w/2+4, -h/2+h*0.22); g.quadraticCurveTo(0, -h/2+h*0.05, w/2-4, -h/2+h*0.2); g.stroke();
 }
-function _buildGem(g, r, sc) {
+// Distinct outline per cut
+function _gemShape(name, r) {
+  if (name === 'Diamond') {                      // brilliant — flat table, pointed pavilion
+    return [[-r*0.55,-r*0.72],[r*0.55,-r*0.72],[r,-r*0.2],[0,r*1.05],[-r,-r*0.2]];
+  }
+  if (name === 'Emerald') {                      // step cut — tall rectangle, cut corners
+    const w=r*0.78, h=r*1.02, c=r*0.34;
+    return [[-w+c,-h],[w-c,-h],[w,-h+c],[w,h-c],[w-c,h],[-w+c,h],[-w,h-c],[-w,-h+c]];
+  }
+  if (name === 'Ruby') {                         // cushion — rounded square
+    const s=r*0.95, c=r*0.46;
+    return [[-s+c,-s],[s-c,-s],[s,-s+c],[s,s-c],[s-c,s],[-s+c,s],[-s,s-c],[-s,-s+c]];
+  }
+  if (name === 'Amethyst') {                     // marquise — pointed elongated hexagon
+    return [[0,-r*1.08],[r*0.62,-r*0.4],[r*0.62,r*0.4],[0,r*1.08],[-r*0.62,r*0.4],[-r*0.62,-r*0.4]];
+  }
+  // Sapphire / default — round brilliant (octagon)
+  const pts=[]; for(let i=0;i<8;i++){ const a=-Math.PI/2+i*(Math.PI*2/8); pts.push([Math.cos(a)*r, Math.sin(a)*r*1.02]); }
+  return pts;
+}
+function _buildGem(g, r, sc, name) {
   g.save();                                                                          // soft colored glow
   const glow = g.createRadialGradient(0,0,r*0.5, 0,0,r*1.55);
   glow.addColorStop(0, `rgba(${sc.glow},0.45)`); glow.addColorStop(1, `rgba(${sc.glow},0)`);
   g.fillStyle = glow; g.beginPath(); g.arc(0,0,r*1.55,0,Math.PI*2); g.fill(); g.restore();
-  const n = 8, outer = [];
-  for (let i=0;i<n;i++){ const a = -Math.PI/2 + i*(Math.PI*2/n); outer.push([Math.cos(a)*r, Math.sin(a)*r*1.04]); }
+  const outer = _gemShape(name, r), n = outer.length;
   const table = outer.map(p => [p[0]*0.5, p[1]*0.5]);
   const dark = _mix(sc.rgb,[0,0,0],0.5), lite = _mix(sc.rgb,[255,255,255],0.45);
   _poly(g, outer);
@@ -2109,7 +2128,7 @@ function drawBillArt(denomIdx, r, seed) {
 }
 function drawGemArt(name, r, seed) {
   const sc = GEM_SCHEMES[name] || GEM_SCHEMES.Diamond;
-  _blit(_sprite('gem' + name, r, Math.ceil(r*0.6) + 3, (g, R) => _buildGem(g, R, sc)));
+  _blit(_sprite('gem' + name, r, Math.ceil(r*0.6) + 3, (g, R) => _buildGem(g, R, sc, name)));
   _sparkle(r, (Date.now()*0.0009 + (seed||0)*3) % 1);
 }
 function drawMetalArt(name, r, seed) {
