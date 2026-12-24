@@ -1950,11 +1950,7 @@ function _buildCoin(g, r, st) {
   g.lineWidth = Math.max(1, r*0.04); g.stroke();
   _portrait(g, r*0.9, st.emboss);                                                   // embossed portrait
   g.save(); g.globalAlpha = 0.18; _portrait(g, r*0.9, '#ffffff'); g.restore();      // emboss highlight
-  g.save(); g.beginPath(); g.arc(0,0,r,0,Math.PI*2); g.clip();                      // static diagonal highlight
-  const sg = g.createLinearGradient(-r, -r, r, r);
-  sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(0.46, 'rgba(255,255,255,0)');
-  sg.addColorStop(0.5, 'rgba(255,255,255,0.22)'); sg.addColorStop(0.56, 'rgba(255,255,255,0)');
-  g.fillStyle = sg; g.fillRect(-r, -r, r*2, r*2); g.restore();
+  // (moving glint is drawn live in drawCoinArt; no static highlight baked in)
 }
 function _buildBill(g, r, st, symbol) {
   const w = r*2.2, h = r*1.4, rad = Math.min(8, r*0.3);
